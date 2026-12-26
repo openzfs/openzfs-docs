@@ -1,0 +1,533 @@
+ZINJECT(8) - System Manager's Manual
+
+# NAME
+
+**zinject** - ZFS Fault Injector
+
+# DESCRIPTION
+
+**zinject**
+creates artificial problems in a ZFS pool by simulating data corruption
+or device failures, or by acting at a named injection point in the code
+(**-n**).
+This program is dangerous.
+
+# SYNOPSIS
+
+**zinject**
+
+> List injection records.
+
+**zinject**
+**-c**&nbsp;*id*|**all**
+
+> Cancel injection records.
+
+**zinject**
+**-a**
+
+> Flush the ARC.
+
+**zinject**
+**-u**&nbsp;*pool*
+
+> Unload the SPA for
+> *pool*.
+> **-a**
+> and
+> **-u**
+> may also be combined with other forms.
+
+**zinject**
+**-p**&nbsp;*function*
+*pool*
+\[*id*]
+
+> Panic inside the specified function when it calls
+> **spa\_vdev\_config\_exit**
+> or
+> **spa\_vdev\_exit**.
+> Optional numeric
+> *id*
+> is stored as the handler type.
+
+**zinject**
+**-w**&nbsp;*state*|**0**
+\[**-W**&nbsp;*delay*]
+
+> Wait until an injection event occurs.
+> The
+> *state*
+> parameter synchronizes with kernel state and
+> should be set to 0 for first call which gets the current state value,
+> then the value printed to stdout after each wait.
+> **-W** *delay*
+> sets an optional timeout in milliseconds.
+> If omitted, waits forever.
+
+**zinject**
+**-d**&nbsp;*vdev*
+**-A**&nbsp;**degrade**|**fault**
+*pool*
+
+> Force a vdev into the DEGRADED or FAULTED state.
+
+**zinject**
+**-d**&nbsp;*vdev*
+**-D**&nbsp;*latency*:*lanes*
+\[**-T**&nbsp;*read|write|all*]
+\[**-f**&nbsp;*frequency*]
+*pool*
+
+> Add an artificial delay to I/O requests on a particular
+> device, such that the requests take a minimum of
+> *latency*
+> milliseconds to complete.
+> Each delay has an associated number of
+> *lanes*
+> which defines the number of concurrent
+> I/O requests that can be processed.
+
+> For example, with a single lane delay of 10 ms
+> (**-D** *10*:*1*),
+> the device will only be able to service a single I/O request
+> at a time with each request taking 10 ms to complete.
+> So, if only a single request is submitted every 10 ms, the
+> average latency will be 10 ms; but if more than one request
+> is submitted every 10 ms, the average latency will be more
+> than 10 ms.
+
+> Similarly, if a delay of 10 ms is specified to have two
+> lanes
+> (**-D** *10*:*2*),
+> then the device will be able to service
+> two requests at a time, each with a minimum latency of 10 ms.
+> So, if two requests are submitted every 10 ms, then
+> the average latency will be 10 ms; but if more than two
+> requests are submitted every 10 ms, the average latency
+> will be more than 10 ms.
+
+> Also note, these delays are additive.
+> So two invocations of
+> **-D** *10*:*1*
+> are roughly equivalent to a single invocation of
+> **-D** *10*:*2*.
+> This also means, that one can specify multiple
+> lanes with differing target latencies.
+> For example, an invocation of
+> **-D** *10*:*1*
+> followed by
+> **-D** *25*:*2*
+> will create 3 lanes on the device: one lane with a latency
+> of 10 ms and two lanes with a 25 ms latency.
+
+**zinject**
+**-d**&nbsp;*vdev*
+\[**-e**&nbsp;*device\_error*]
+\[**-L**&nbsp;*label\_error*]
+\[**-T**&nbsp;*failure*]
+\[**-f**&nbsp;*frequency*]
+\[**-F**]
+*pool*
+
+> Force a vdev error.
+
+**zinject**
+**-P**&nbsp;**import**|**export**
+**-s**&nbsp;*seconds*
+*pool*
+
+> Add an artificial delay of at least
+> *seconds*
+> to a future pool import or export.
+> This injector is automatically cleared after the operation finishes.
+
+**zinject**
+**-I**
+\[**-s**&nbsp;*seconds*|**-g**&nbsp;*txgs*]
+*pool*
+
+> Simulate a hardware failure that fails to honor a cache flush.
+> Default duration is 30 seconds.
+> The machine is panicked at the end of the duration.
+
+**zinject**
+**-E**&nbsp;*delay*
+\[**-a**]
+\[**-m**]
+\[**-f**&nbsp;*freq*]
+\[**-l**&nbsp;*level*]
+\[**-r**&nbsp;*range*]
+\[**-T**&nbsp;*iotype*]
+\[**-t**&nbsp;*type*|**-b**&nbsp;*bookmark*]
+
+> Inject pipeline ready stage delays for the given object or bookmark.
+> The delay is specified in milliseconds.
+
+**zinject**
+**-b**&nbsp;*objset*:*object*:*level*:*blkid*
+*pool*
+
+> Force an error into the pool at a raw bookmark
+> (single block; each field is hexadecimal).
+
+**zinject**
+**-n**&nbsp;*point*
+\[**-e**&nbsp;*errno*|**-D**&nbsp;*msecs*|**-A**&nbsp;**pause**&nbsp;\[**-D**&nbsp;*msecs*]]
+\[**-f**&nbsp;*frequency*]
+*pool*
+
+> Act at the injection point named
+> *point*
+> in
+> *pool*.
+> An injection point is a use of  
+> **ZINJECT\_POINT**();
+
+> or a variant of it in the module source, so searching the source for
+> **ZINJECT\_POINT**
+> lists them all.
+
+> **-e** *errno*
+
+> > Return
+> > *errno*
+> > (default **io**)
+> > once, then clear the handler, so that the next attempt succeeds.
+
+> **-D** *msecs*
+
+> > Delay each thread that reaches the point by
+> > *msecs*
+> > milliseconds, until the handler is cleared with
+> > **-c**.
+
+> **-A** **pause**
+
+> > Block each thread that reaches the point until the handler is cleared with
+> > **-c**.
+> > Use
+> > **-w**
+> > to wait until a thread has reached it.
+> > Choose the point with care: a thread may be paused with locks held, and
+> > other operations on the pool may wait for it.
+> > An import paused at
+> > **spa\_load:trusted-config**,
+> > **spa\_load:checkpoint**
+> > or
+> > **spa\_load:uberblock**
+> > holds the pool namespace lock, so commands that look up any pool, such as
+> > zpool-list(8),
+> > wait until the handler is cleared.  
+> > **zinject**
+> > can still list and wait on its handlers, and clear point handlers.
+> > Clearing a handler bound to a pool waits as well, so  
+> > **zinject&nbsp;**-c**&nbsp;**all**&zwnj;**
+> > waits if such a handler comes before the pause;
+> > clear the pause handler by its ID instead.
+> > Later in the import, only commands that look up the pool being imported wait.
+> > At points in threads that can be told to stop, the pause also ends when the
+> > thread is told to stop, and the handler stays in place: at
+> > **raidz\_expand:reflow**,
+> > the pause ends when the pool is exported, and the reflow is paused at the
+> > same place again once the pool is imported.
+> > A thread paused at
+> > **dsl\_prop:hasrecvd**,
+> > where a receive or a property change marks a dataset as having received
+> > properties, or clears that mark, holds nothing, not even the pool, so the
+> > pool can be exported while it is paused.
+
+> **-A** **pause** **-D** *msecs*
+
+> > Pause as above, but let each thread go on after at most
+> > *msecs*
+> > milliseconds.
+> > The handler stays in place, and a pause that ends this way counts as a
+> > further injection: without
+> > **-f**,
+> > **INJECT**
+> > less
+> > **MATCH**
+> > is the number of pauses that ran out.
+
+> Listing the handlers shows how many times each point was reached
+> (**MATCH**)
+> and how many times the action was taken
+> (**INJECT**).
+
+> Injection point handlers are matched by pool name, and hold no reference on
+> the pool.
+> They can be added before the pool is imported or created, and they stay in
+> place while it is exported, imported or destroyed, acting on any pool of
+> that name until they are cleared with
+> **-c**.
+> Tests should clear them in their cleanup.
+
+**zinject**
+**-t**&nbsp;**data**
+**-C**&nbsp;*dvas*
+\[**-e**&nbsp;*device\_error*]
+\[**-f**&nbsp;*frequency*]
+\[**-l**&nbsp;*level*]
+\[**-r**&nbsp;*range*]
+\[**-amq**]
+*path|zvol*
+
+> Force an error into the contents of a file or zvol.
+> For zvols, pass the path to the zvol block device.
+
+**zinject**
+**-t**&nbsp;**dnode**
+**-C**&nbsp;*dvas*
+\[**-e**&nbsp;*device\_error*]
+\[**-f**&nbsp;*frequency*]
+\[**-l**&nbsp;*level*]
+\[**-amq**]
+*path*
+
+> Force an error into the metadnode for a file or directory.
+
+**zinject**
+**-t**&nbsp;*mos\_type*
+**-C**&nbsp;*dvas*
+\[**-e**&nbsp;*device\_error*]
+\[**-f**&nbsp;*frequency*]
+\[**-l**&nbsp;*level*]
+\[**-r**&nbsp;*range*]
+\[**-amqu**]
+*pool*
+
+> Force an error into the MOS of a pool.
+
+# OPTIONS
+
+**-a**
+
+> Flush the ARC before injection.
+
+**-b** *objset*:*object*:*level*:*blkid*
+
+> Force an error into the pool at this raw bookmark.
+> Each number is in hexadecimal, and only one block can be specified.
+
+**-C** *dvas*
+
+> Inject the given error only into specific DVAs.
+> The mask should be specified as a list of 0-indexed DVAs separated by commas
+> (e.g. *0,2*).
+> This option is not applicable to logical data errors such as
+> **decompress**
+> and
+> **decrypt**.
+
+**-d** *vdev*
+
+> A vdev specified by path or GUID.
+
+**-e** *device\_error*
+
+> Specify
+
+> **checksum**
+
+> > for an ECKSUM error,
+
+> **decompress**
+
+> > for a data decompression error,
+
+> **decrypt**
+
+> > for a data decryption error,
+
+> **corrupt**
+
+> > to flip a bit in the data after a read,
+
+> **dtl**
+
+> > for an ECHILD error,
+
+> **io**
+
+> > for an EIO error where reopening the device will succeed,
+
+> **nxio**
+
+> > for an ENXIO error where reopening the device will fail,
+
+> **io-prefail**
+
+> > to drop the IO without executing it and return failure,
+
+> **noop**
+
+> > to drop the IO without executing it and return success, or
+
+> **unsupported**
+
+> > for an ENOTSUP error
+> > (typically with **-n**).
+
+> For EIO and ENXIO, the "failed" reads or writes still occur.
+> The probe simply sets the error value reported by the I/O pipeline
+> so it appears the read or write failed.
+> Decryption errors only currently work with file data.
+
+**-f** *frequency*
+
+> Only inject errors a fraction of the time.
+> Expressed as a real number percentage between
+> **0.0001**
+> and
+> **100**.
+
+**-F**
+
+> Failfast for device faults: deliver the error as a first-attempt failure
+> so ZFS can retry, and do not inject again on already-retried or
+> `TRYHARD`
+> I/Os.
+> Without
+> **-F**,
+> the error is treated as already retried so fault management stats and
+> ereports are generated immediately.
+
+**-g** *txgs*
+
+> Run for this many transaction groups before reporting failure
+> (with **-I**);
+> mutually exclusive with
+> **-s**.
+
+**-h**
+
+> Print the usage message.
+
+**-l** *level*
+
+> Inject an error at a particular block level.
+> The default is
+> **0**.
+
+**-L** *label\_error*
+
+> Set the label error region to one of
+> **nvlist**,
+> **pad1**,
+> **pad2**,
+> or
+> **uber**.
+
+**-m**
+
+> Automatically remount the underlying filesystem.
+
+**-n** *point*
+
+> Act at the injection point named
+> *point*:
+> return an error once
+> (**-e**, **-default** **io**),
+> or delay
+> (**-D**)
+> or pause
+> (**-A** **pause**)
+> each thread that reaches it.
+> Injection points are built only into debug builds, and into builds
+> configured with
+> **--enable-inject-points**;
+> elsewhere they are not in the module, and
+> **-n**
+> fails.
+
+**-P** **import**|**export**
+
+> Delay a future import or export
+> (requires **-s**).
+
+**-q**
+
+> Quiet mode.
+> Only print the handler number added.
+
+**-r** *range*
+
+> Inject an error over a particular logical range of an object, specified as
+> *start*\[,*end*].
+> Numeric suffixes
+> (K, M, G, T, P, E)
+> are accepted.
+> The range will be translated to the appropriate blkid range according to the
+> object's properties.
+
+**-s** *seconds*
+
+> Run for this many seconds before reporting failure.
+
+**-T** *type*
+
+> Inject the error into I/O of this type.
+
+> **read**, **write**, **flush**, **claim**, **free**
+
+> > Fundamental I/O types
+
+> **all**
+
+> > All fundamental I/O types
+
+> **probe**
+
+> > Device probe I/O
+
+**-t** *mos\_type*
+
+> Set this to
+
+> **mos**
+
+> > for any data in the MOS,
+
+> **mosdir**
+
+> > for an object directory,
+
+> **config**
+
+> > for the pool configuration,
+
+> **bpobj**
+
+> > for the block pointer list,
+
+> **spacemap**
+
+> > for the space map,
+
+> **metaslab**
+
+> > for the metaslab, or
+
+> **errlog**
+
+> > for the persistent error log.
+
+**-u**
+
+> Unload the pool after injection.
+
+# ENVIRONMENT VARIABLES
+
+`ZFS_HOSTID`
+
+> Run
+> **zinject**
+> in debug mode.
+
+# SEE ALSO
+
+zfs(8),
+zpool(8)
+
+Ubuntu - December 19, 2026
